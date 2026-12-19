@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="uz">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Bot paneli</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f8;--card:#fff;--ink:#14232b}
+@media(prefers-color-scheme:dark){:root{--bg:#101a20;--card:#1b2931;--ink:#e8f0f3}}
+body{margin:0 auto;padding:24px 16px;max-width:520px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+dl{display:grid;grid-template-columns:auto 1fr;background:var(--card);border-radius:14px;padding:16px;gap:10px 24px}dd{margin:0;font-weight:600}
+input{box-sizing:border-box;width:100%;padding:12px;margin-bottom:8px;border-radius:10px;border:1px solid #8886;font:inherit}
+button{width:100%;padding:13px;border:0;border-radius:10px;background:#1f8f5f;color:#fff;font:600 16px system-ui}
+</style>
+<h1 id="name">Yuklanmoqda…</h1><p id="msg" role="status"></p><dl id="info"></dl>
+<div id="login" hidden>
+<input id="uid" inputmode="numeric" placeholder="Telegram ID"><input id="code" placeholder="Bir martalik kod" autocomplete="off">
+<button id="go">Kirish</button></div>
+<button id="ext" hidden>7 kunga uzaytirish</button>
+<script>
+const $ = id => document.getElementById(id);
+let key = '';
+try{ key = sessionStorage.getItem('s') || '' }catch(e){}
+async function post(body){
+  const r = await fetch('/panel-api',{method:'POST',body:JSON.stringify(body)});
+  if(!r.ok) throw 0;
+  return r.json();
+}
+function showLogin(text){
+  $('name').textContent = 'Bot paneliga kirish'; $('msg').textContent = text || '';
+  $('info').hidden = $('ext').hidden = true; $('login').hidden = false;
+}
+async function load(extend){
+  try{
+    const d = await post({key,extend});
+    $('name').textContent = d.name; $('msg').textContent = d.msg; $('info').textContent = '';
+    for(const [k,v] of [['Bot','@'+d.username],['Turi',d.type],['Holati',d.active?'Ishlayapti':'To‘xtatilgan'],
+      ['Muddati',new Date(d.until).toLocaleString('ru')],['Kunlik to‘lov',d.daily+' so‘m'],['Balans',d.balance+' so‘m']]){
+      for(const [tag,text] of [['dt',k],['dd',v]]){const e=document.createElement(tag);e.textContent=text;$('info').append(e)}
+    }
+    $('login').hidden = true; $('info').hidden = $('ext').hidden = false; $('ext').disabled = false;
+  }catch(e){ showLogin('Sessiya tugagan. Botdan yangi kod oling.') }
+}
+async function enter(body){
+  try{
+    key = (await post(body)).session;
+    try{ sessionStorage.setItem('s', key) }catch(e){}
+    load();
+  }catch(e){ showLogin('Kod yoki havola noto‘g‘ri yoxud eskirgan. Botdan yangisini oling.') }
+}
+$('go').onclick = () => enter({uid:$('uid').value, code:$('code').value});
+$('ext').onclick = () => {$('ext').disabled = true; load(true)};
+function start(){
+  const link = location.hash.slice(1);
+  if(link){ history.replaceState(null,'','/panel'); enter({link}) }
+  else if(key) load();
+  else showLogin();
+}
+start();
+</script>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="uz">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Builder</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#f3f6f8);--card:var(--tg-theme-secondary-bg-color,#fff);--ink:var(--tg-theme-text-color,#14232b);--go:#1f8f5f}
+body{margin:0;padding:12px 16px calc(24px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+nav{display:flex;gap:6px;overflow-x:auto}nav button{flex:1;background:var(--card);color:var(--ink)}nav .on{background:var(--go);color:#fff}
+.c{background:var(--card);border-radius:14px;padding:14px;margin:10px 0;overflow-wrap:anywhere}
+input,select,textarea,button{box-sizing:border-box;font:inherit;border-radius:10px;padding:11px;margin-top:8px}
+input,select,textarea{width:100%;border:1px solid #8886;background:var(--bg);color:var(--ink)}
+button{border:0;background:var(--go);color:#fff;font-weight:600;margin-right:6px}
+</style>
+<nav id="nav"></nav><p id="msg" role="status"></p><main id="main">Yuklanmoqda…</main>
+<script>
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const $ = id => document.getElementById(id);
+let data, tab = 'Botlarim', busy = false;
+function el(tag, props, parent){const e=Object.assign(document.createElement(tag),props);parent.append(e);return e}
+const card = text => el('div',{className:'c',textContent:text||''},$('main'));
+const btn = (text, fn, to) => el('button',{textContent:text,onclick:fn},to);
+const field = (hint, to, tag='input') => el(tag,{placeholder:hint},to);
+const sure = (text, fn) => tg.showConfirm(text, ok => ok && fn());
+async function call(body){
+  if(busy) return; busy = true;
+  try{
+    const r = await fetch('/api',{method:'POST',body:JSON.stringify({init:tg.initData,...body})});
+    if(!r.ok) throw 0;
+    const d = await r.json();
+    if(d.blocked){$('main').textContent=d.blocked;return}
+    data = d; $('msg').textContent = d.msg; draw();
+  }catch(e){$('msg').textContent='Xatolik. Ilovani bot ichidan qayta oching.'}
+  finally{busy = false}
+}
+const views = {
+  'Botlarim'(){
+    const t = card(`Tarif: ${data.pro?'Pro (10 tagacha bot, 3 tekin, tez)':'Oddiy (3 tagacha bot, 1 tekin)'}`);
+    if(!data.pro) btn('Pro olish',()=>sure('Balansdan yechilsinmi?',()=>call({act:'pro'})),t);
+    if(!data.bots.length) card('Hali bot yo‘q. “Yaratish” bo‘limidan boshlang.');
+    for(const b of data.bots){
+      const c = card(`@${b.username}: ${b.active?'ishlayapti':'to‘xtatilgan'}, ${b.until} gacha`);
+      el('br',{},c); btn('7 kunga uzaytirish',()=>sure('Balansdan yechilsinmi?',()=>call({act:'extend',id:b.id})),c);
+    }
+  },
+  'Yaratish'(){
+    for(const [type,t] of Object.entries(data.templates)){
+      const c = card(`${t.name}. ${t.about}. Narxi ${t.price} so‘m, kuniga ${t.daily} so‘m.`);
+      const i = field('BotFather tokeni',c); i.type='password';
+      btn('Botni yaratish',()=>call({act:'create',type,token:i.value}),c);
+    }
+  },
+  'Pul ishlash'(){
+    const c = card(`Har bir taklif uchun ${data.bonus} so‘m. Takliflaringiz: ${data.refs} ta.`);
+    el('p',{textContent:data.link},c);
+    btn('Ulashish',()=>tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(data.link)),c);
+    const p = card('Promo kod'), i = field('Kod',p); btn('Faollashtirish',()=>call({act:'promo',code:i.value}),p);
+  },
+  'Admin'(){
+    const a = data.admin;
+    card(`Foydalanuvchilar: ${a.stats.users}. Botlar: ${a.stats.bots}. Balanslar: ${a.stats.money} so‘m.`);
+    for(const x of a.checks){
+      const c = card(`Chek: ID ${x.uid}, ${x.amount} so‘m`); el('br',{},c);
+      btn('Tasdiqlash',()=>sure('Pul bankka tushganmi?',()=>call({act:'check',ref:x.ref,ok:true})),c);
+      btn('Rad etish',()=>call({act:'check',ref:x.ref}),c);
+    }
+    const u = card('Foydalanuvchi'), id = field('ID',u), sum = field('Summa (ayirish uchun -)',u);
+    btn('Balansni o‘zgartirish',()=>call({act:'balance',id:id.value,sum:sum.value}),u);
+    btn('Blok / blokdan chiqarish',()=>call({act:'block',id:id.value}),u);
+    const m = card('Xabar tarqatish'), to = el('select',{},m), text = field('Matn',m,'textarea');
+    for(const [value,label] of [['main','Asosiy botga'],['child','Ochilgan botlarga'],['channels','Bot ulangan kanallarga'],['all','Hammasiga']]) el('option',{value,textContent:label},to);
+    btn('Yuborish',()=>sure('Yuborilsinmi?',()=>call({act:'cast',target:to.value,text:text.value})),m);
+    const e = card('Emoji rejimi'), mode = el('select',{},e);
+    for(const [value,label] of [['premium','Premium emoji'],['oddiy','Oddiy emoji'],['yoq','Emojisiz']]) el('option',{value,textContent:label},mode);
+    mode.value = a.emoji;
+    btn('Saqlash',()=>call({act:'setting',key:'emoji_mode',value:mode.value}),e);
+    const s = card('Sozlama'), key = el('select',{},s), val = field('Yangi qiymat',s);
+    for(const [value,label] of Object.entries(a.keys)) el('option',{value,textContent:label},key);
+    btn('Saqlash',()=>call({act:'setting',key:key.value,value:val.value}),s);
+    for(const x of a.bots){
+      const c = card(`@${x.username}${x.banned?' (to‘xtatilgan)':''} `);
+      btn(x.banned?'Yoqish':'To‘xtatish',()=>call({act:'ban',id:x.id}),c);
+    }
+  }
+};
+function draw(){
+  $('nav').textContent=''; $('main').textContent='';
+  for(const name of Object.keys(views)){
+    if(name==='Admin' && !data.admin) continue;
+    btn(name,()=>{tab=name;$('msg').textContent='';draw()},$('nav')).className = name===tab?'on':'';
+  }
+  card(`Balans: ${data.balance} so‘m`); views[tab]();
+}
+call({});
+</script>

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="uz">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Admin</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#f4f7f6);--card:var(--tg-theme-secondary-bg-color,#fff);--ink:var(--tg-theme-text-color,#13231d);
+--mute:var(--tg-theme-hint-color,#6b7c75);--go:#17935f;--go2:#0f6e48;--bad:#d6453d;--line:#8883}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{background:linear-gradient(135deg,var(--go),var(--go2));color:#fff;padding:calc(18px + env(safe-area-inset-top)) 18px 22px;border-radius:0 0 24px 24px}
+header h1{margin:0;font-size:22px}header p{margin:2px 0 0;opacity:.85;font-size:13px}
+main{padding:14px 14px 0}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card);border-radius:16px;padding:14px;border:1px solid var(--line)}
+.tile b{display:block;font-size:24px}.tile span{color:var(--mute);font-size:13px}
+.c{background:var(--card);border-radius:16px;padding:14px;margin:10px 0;border:1px solid var(--line);overflow-wrap:anywhere}
+.c h3{margin:0 0 8px;font-size:16px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;background:#17935f22;color:var(--go)}
+.badge.bad{background:#d6453d22;color:var(--bad)}.badge.pro{background:#e0a80033;color:#a87800}
+.bar{height:9px;border-radius:9px;background:linear-gradient(90deg,var(--go),#6fd6a6);margin-top:4px}
+input,select,textarea{width:100%;padding:11px 12px;margin-top:8px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+button{border:0;border-radius:12px;padding:10px 14px;margin:8px 8px 0 0;font:600 14px system-ui;background:var(--go);color:#fff}
+button.bad{background:var(--bad)}button.ghost{background:transparent;color:var(--go);border:1px solid var(--go)}
+button:disabled{opacity:.5}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;margin:0;background:none;color:var(--mute);font-size:11px;padding:6px 2px;line-height:1.2}
+nav button i{display:block;font-style:normal;font-size:20px}nav .on{color:var(--go)}
+#toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#111d;color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:9;max-width:90%}
+small{color:var(--mute)}
+</style>
+<header><h1 id="brand">Admin panel</h1><p id="sub">Boshqaruv markazi</p></header>
+<div id="toast" role="status"></div><main id="main"></main>
+<nav id="nav"></nav>
+<script>
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const $ = id => document.getElementById(id);
+const TABS = [['dash','📊','Bosh'],['users','👥','Odamlar'],['bots','🤖','Botlar'],['money','💰','Pul'],['cast','📣','Xabar'],['settings','⚙️','Sozlama']];
+let tab = 'dash', q = '', busy = false;
+function h(tag, props, ...kids){
+  const e = Object.assign(document.createElement(tag), props || {});
+  for(const k of kids.flat()) if(k != null) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+const card = (...k) => h('div',{className:'c'},...k);
+const btn = (t, fn, cls) => h('button',{textContent:t,className:cls||'',onclick:fn});
+const inp = (ph, type) => h('input',{placeholder:ph,type:type||'text'});
+const ask = (text, fn) => tg.showConfirm(text, ok => ok && fn());
+const money = n => Number(n).toLocaleString('ru') + ' so‘m';
+function toast(t){ if(!t) return; const e=$('toast'); e.textContent=t; e.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>e.style.display='none',3200) }
+async function api(body){
+  if(busy) return null; busy = true;
+  try{
+    for(const k in body) if(typeof body[k] === 'function') body[k] = body[k]();
+    const r = await fetch('/adm-api',{method:'POST',body:JSON.stringify({init:tg.initData,...body})});
+    if(!r.ok) throw 0;
+    const d = await r.json(); toast(d.msg); return d;
+  }catch(e){ $('main').replaceChildren(card('Kirish mumkin emas. Faqat adminlar uchun, ilovani bot ichidan oching.')); return null }
+  finally{ busy = false }
+}
+async function go(extra){
+  const d = await api({view: tab === 'cast' ? '' : tab, q, ...extra});
+  if(d) show(d);
+}
+const run = (act, extra) => async () => { await api({act, ...extra}); await go() };
+function show(d){
+  const m = $('main'); m.replaceChildren();
+  if(d.brand) $('brand').textContent = d.brand;
+  VIEWS[tab](m, d);
+}
+function search(m, ph){
+  const i = inp(ph); i.value = q;
+  m.append(card(i, btn('Qidirish', () => { q = i.value; go() })));
+}
+const VIEWS = {
+  dash(m, d){
+    const s = d.stats;
+    m.append(h('div',{className:'tiles'},
+      ...[['Foydalanuvchilar',s.users],['Bugun yangi',s.today],['Botlar',s.bots],['Faol botlar',s.active],['Pro',s.pro],['Kutayotgan chek',s.checks],
+          ['Balanslar jami',money(s.money)],['Tushum',money(s.paid)]].map(([t,v]) => h('div',{className:'tile'},h('b',{},v),h('span',{},t)))));
+    const max = Math.max(1, ...d.types.map(t => t.n));
+    m.append(card(h('h3',{},'Bot turlari'), ...d.types.map(t => h('div',{},h('div',{className:'row'},t.name,h('b',{},t.n)),
+      h('div',{className:'bar',style:`width:${Math.max(4, t.n / max * 100)}%`})))));
+  },
+  users(m, d){
+    search(m, 'ID yoki @username');
+    for(const u of d.users){
+      const c = card(h('div',{className:'row'},h('b',{},u.username ? '@'+u.username : u.id),
+        h('span',{},u.blocked ? h('span',{className:'badge bad'},'blok') : '', u.pro_until && new Date(u.pro_until) > new Date() ? h('span',{className:'badge pro'},' Pro') : '')),
+        h('small',{},`ID ${u.id} · balans ${money(u.balance)} · botlar ${u.bots} · referal ${u.refs}`), h('br'));
+      const sum = inp('Summa (ayirish uchun -)','number'), days = inp('Pro kunlar (0 = o‘chirish)','number'), text = inp('Xabar matni');
+      c.append(sum, btn('Balans', run('balance',{id:u.id,sum:()=>sum.value})), days,
+        btn('Pro berish', () => api({act:'user_pro',id:u.id,days:days.value}).then(go)),
+        text, btn('Yuborish', () => api({act:'user_msg',id:u.id,text:text.value})),
+        btn(u.blocked ? 'Blokdan chiqarish' : 'Bloklash', run('block',{id:u.id}), 'bad'));
+      m.append(c);
+    }
+    if(!d.users.length) m.append(card('Hech narsa topilmadi.'));
+  },
+  bots(m, d){
+    search(m, 'Bot, egasi ID yoki @username');
+    for(const b of d.bots){
+      const off = b.banned || !b.active;
+      const c = card(h('div',{className:'row'},h('b',{},'@'+b.username),h('span',{className:'badge'+(off?' bad':'')},b.banned?'to‘xtatilgan':b.active?'faol':'muddati tugagan')),
+        h('small',{},`${d.names[b.type]||b.type} · egasi ${b.owner}${b.owner_name?' (@'+b.owner_name+')':''} · ${new Date(b.paid_until).toLocaleDateString('ru')} gacha${b.free?' · tekin':''}`), h('br'));
+      if(b.banned) c.append(btn('Yoqish', run('bot_start',{id:b.id})));
+      else{
+        const why = inp('To‘xtatish sababi');
+        c.append(why, btn('To‘xtatish', () => why.value ? api({act:'bot_stop',id:b.id,reason:why.value}).then(go) : toast('Sababni yozing.'), 'bad'));
+      }
+      c.append(btn('+7 kun', run('bot_gift',{id:b.id}),'ghost'), btn('O‘chirish', () => ask('Bot butunlay o‘chirilsinmi?', run('bot_del',{id:b.id})), 'bad'),
+        btn('Botni ochish', () => tg.openTelegramLink('https://t.me/'+b.username),'ghost'));
+      m.append(c);
+    }
+    if(!d.bots.length) m.append(card('Bot topilmadi.'));
+  },
+  money(m, d){
+    m.append(card(h('h3',{},'Kutayotgan cheklar'), d.checks.length ? '' : 'Yo‘q.'));
+    for(const x of d.checks) m.append(card(h('b',{},money(x.amount)), h('small',{},` ID ${x.uid}`), h('br'),
+      btn('Tasdiqlash', () => ask('Pul bankka tushganmi?', run('check',{ref:x.ref,ok:true})), ''), btn('Rad etish', run('check',{ref:x.ref}),'bad')));
+    const stars = inp('Necha Stars (1 Star = ' + (d.star_rate || 500) + ' so‘m)', 'number'), out = h('div'); 
+    m.append(card(h('h3',{},'Stars to‘lov havolasi'), stars, btn('Havola yaratish', async () => {
+      const r = await api({act:'stars_link', stars:stars.value}); if(!r || !r.link) return;
+      out.replaceChildren(h('p',{},r.link), btn('Postga ulashish', () => tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(r.link)),'ghost'));
+    }), out, h('small',{},'Havolani kanal postiga qo‘ying. Kim bossa, to‘laydi va balansi avtomatik to‘ladi.')));
+    const code = inp('Kod'), amount = inp('Summa','number'), uses = inp('Necha kishi uchun','number');
+    m.append(card(h('h3',{},'Promo kod yaratish'), code, amount, uses, btn('Yaratish', () => api({act:'promo_add',code:code.value,amount:amount.value,uses:uses.value}).then(go))));
+    for(const p of d.promos) m.append(card(h('div',{className:'row'},h('b',{},p.code),h('span',{},`${money(p.amount)} · ${p.uses} ta`)), btn('O‘chirish', run('promo_del',{code:p.code}),'bad')));
+  },
+  cast(m){
+    const to = h('select',{},...[['main','Asosiy botga'],['child','Ochilgan botlarga'],['channels','Bot ulangan kanallarga'],['all','Hammasiga']].map(([v,l]) => h('option',{value:v,textContent:l})));
+    const text = h('textarea',{placeholder:'Xabar matni',rows:5});
+    m.append(card(h('h3',{},'Xabar tarqatish'), to, text, btn('Yuborish', () => ask('Hammaga yuborilsinmi?', () => api({act:'cast',target:to.value,text:text.value}))),
+      h('br'), h('small',{},'Ochilgan botlar va kanallarga faqat matn boradi.')));
+  },
+  settings(m, d){
+    const mt = card(h('div',{className:'row'},h('b',{},'Texnik ishlar rejimi'),h('span',{className:'badge'+(d.maintenance?' bad':'')},d.maintenance?'yoqilgan':'o‘chiq')),
+      btn(d.maintenance ? 'O‘chirish' : 'Yoqish', run('maint'), d.maintenance ? '' : 'bad'));
+    const name = inp('Builder bot yangi nomi'); name.value = d.brand || ''; const about = h('textarea',{placeholder:'Bot tavsifi (ixtiyoriy)',rows:3});
+    m.append(mt, card(h('h3',{},'Builder bot nomi'), name, about, btn('Saqlash', () => api({act:'brand',name:name.value,about:about.value}).then(go)),
+      h('br'), h('small',{},'Nom botning Telegramdagi nomini o‘zgartiradi (username o‘zgarmaydi).')));
+    for(const g of d.groups){
+      const c = card(h('h3',{},g.title));
+      for(const it of g.items){
+        const i = inp(it.label); i.value = it.value;
+        c.append(h('small',{},it.label), i, btn('Saqlash', () => api({act:'setting',key:it.key,value:i.value}).then(go),'ghost'));
+      }
+      m.append(c);
+    }
+    const who = inp('ID yoki @username');
+    m.append(card(h('h3',{},'Adminlar'), ...d.admins.map(a => h('div',{},a)), who,
+      btn('Qo‘shish', () => api({act:'admin_add',who:who.value}).then(go)), btn('O‘chirish', () => api({act:'admin_del',who:who.value}).then(go),'bad'),
+      h('br'), h('small',{},'Faqat asosiy admin o‘zgartira oladi.')));
+  }
+};
+for(const [k,icon,label] of TABS) $('nav').append(h('button',{onclick:() => { tab = k; q = ''; draw(); go() }},h('i',{},icon),label));
+function draw(){ [...$('nav').children].forEach((b,i) => b.className = TABS[i][0] === tab ? 'on' : '') }
+draw(); go();
+</script>

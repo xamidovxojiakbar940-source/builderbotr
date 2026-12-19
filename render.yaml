@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: builder-bot
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - {key: BOT_TOKEN, sync: false}
+      - {key: ADMIN_ID, sync: false}
+      - {key: DATABASE_URL, sync: false}
+      - {key: CARD, sync: false}
+      - {key: STAR_RATE, sync: false}
+      - {key: GRAM_WALLET, sync: false}
+      - {key: GRAM_RATE, sync: false}
+      - {key: LOG_CHANNEL, sync: false}
+      - {key: REF_BONUS, sync: false}
